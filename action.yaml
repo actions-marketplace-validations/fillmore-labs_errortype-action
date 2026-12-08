@@ -1,0 +1,127 @@
+---
+name: 'Run errortype'
+description: 'Run the errortype Go static analyzer with auto-discovered config, source caching, and PR
+  annotations.'
+author: 'Fillmore Labs'
+
+branding:
+  icon: 'check-circle'
+  color: 'blue'
+
+inputs:
+  version:
+    description: 'errortype release tag (e.g. v0.0.13), "latest", branch, or commit, resolved via the
+      Go module proxy.'
+    default: 'latest'
+  install-mode:
+    description: 'How to obtain errortype: "auto", "binary", or "source".'
+    default: 'auto'
+  install-only:
+    description: 'Install errortype onto PATH without running it.'
+    default: 'false'
+  working-directory:
+    description: 'Working directory in which to run errortype.'
+    default: '.'
+  packages:
+    description: 'Whitespace-separated Go package patterns to analyze.'
+    default: './...'
+  test:
+    description: 'Analyze test files (-test=true|false).'
+    default: 'true'
+  recommended:
+    description: 'Layer -recommended on top of .errortype.yaml (advisory; pair with severity: warning,
+      fail-on-error: false).'
+    default: 'false'
+  severity:
+    description: 'Primary PR annotation severity: "error", "warning", or "notice".'
+    default: 'error'
+  fail-on-error:
+    description: 'Fail the workflow step when diagnostics are found.'
+    default: 'true'
+  annotations:
+    description: 'Emit workflow annotations ("auto", "true", or "false"); "auto" uses source snippets
+      on Forgejo.'
+    default: 'auto'
+
+outputs:
+  version:
+    description: 'Resolved errortype version.'
+    value: '${{ steps.install.outputs.version }}'
+  install-mode:
+    description: 'Effective install mode used (binary or source).'
+    value: '${{ steps.install.outputs.phase }}'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: 'Build action helper'
+      id: prepare
+      shell: bash
+      run: |
+        if ! command -v go >/dev/null 2>&1; then
+          echo "::error::Go toolchain not found on PATH. Run actions/setup-go before this action."
+          exit 1
+        fi
+        ext="$(GOENV=off GOOS= GOARCH= go env GOEXE)"
+        if [ -n "${RUNNER_TEMP:-}" ]; then
+          helper_dir="${RUNNER_TEMP}/errortype-action"
+        else
+          helper_dir="$(mktemp -d "${TMPDIR:-/tmp}/errortype-action.XXXXXX")"
+        fi
+        helper="${helper_dir}/errortype-action${ext}"
+        # Isolate the helper build from the caller's Go environment (go.work, -mod=vendor, cross-compilation, go env -w).
+        GOENV=off GOOS= GOARCH= GOFLAGS= GOWORK=off GOTOOLCHAIN=local \
+          go build -C "${FORGEJO_ACTION_PATH:-${GITHUB_ACTION_PATH}}" -buildvcs=false -o "${helper}" .
+        echo "helper=${helper}" >> "${FORGEJO_OUTPUT:-${GITHUB_OUTPUT}}"
+
+    - name: 'Resolve version and install binary'
+      id: install
+      shell: bash
+      env:
+        HELPER: '${{ steps.prepare.outputs.helper }}'
+        INPUT_VERSION: '${{ inputs.version }}'
+        INPUT_INSTALL_MODE: '${{ inputs.install-mode }}'
+      run: '"${HELPER}" install'
+
+    - name: 'Cache source-built errortype'
+      id: cache-source
+      continue-on-error: true
+      if: ${{ steps.install.outputs.phase == 'source' && steps.install.outputs.installed != 'true' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: '${{ steps.install.outputs.install-dir }}'
+        key: '${{ steps.install.outputs.cache-key }}'
+
+    - name: 'Build errortype from source'
+      id: build-source
+      if: >-
+        ${{ steps.install.outputs.phase == 'source' && steps.install.outputs.installed != 'true'
+        && steps.cache-source.outputs.cache-hit != 'true' }}
+      shell: bash
+      env:
+        GOOS: '${{ steps.install.outputs.os }}'
+        GOARCH: '${{ steps.install.outputs.arch }}'
+        GOFLAGS: -mod=mod
+        GOTOOLCHAIN: local
+        GOBIN: '${{ steps.install.outputs.install-dir }}'
+        VERSION: '${{ steps.install.outputs.version }}'
+      run: |
+        go install "fillmore-labs.com/errortype@${VERSION}"
+        echo "Installed errortype ${VERSION} from source to ${GOBIN}"
+
+    - name: 'Run errortype'
+      id: run
+      if: ${{ inputs.install-only != 'true' }}
+      shell: bash
+      env:
+        HELPER: '${{ steps.prepare.outputs.helper }}'
+        ERRORTYPE_BIN: '${{ steps.install.outputs.binary }}'
+        ERRORTYPE_VERSION: '${{ steps.install.outputs.version }}'
+        INPUT_WORKING_DIRECTORY: '${{ inputs.working-directory }}'
+        INPUT_PACKAGES: '${{ inputs.packages }}'
+        INPUT_TEST: '${{ inputs.test }}'
+        INPUT_RECOMMENDED: '${{ inputs.recommended }}'
+        INPUT_SEVERITY: '${{ inputs.severity }}'
+        INPUT_FAIL_ON_ERROR: '${{ inputs.fail-on-error }}'
+        INPUT_ANNOTATIONS: '${{ inputs.annotations }}'
+      run: '"${HELPER}" run'

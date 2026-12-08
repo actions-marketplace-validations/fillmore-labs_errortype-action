@@ -1,0 +1,171 @@
+---
+version: '2'
+
+run:
+  modules-download-mode: readonly
+  relative-path-mode: gomod
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+
+  settings:
+    goimports:
+      local-prefixes:
+        - fillmore-labs.com/errortype-action
+
+linters:
+  default: none
+  enable:
+    # keep-sorted start
+    - copyloopvar
+    - errcheck
+    - exptostd
+    - gochecksumtype
+    - gocritic
+    - godot
+    - goheader
+    - gosec
+    - govet
+    - iface
+    - inamedparam
+    - ineffassign
+    - mirror
+    - misspell
+    - modernize
+    - nlreturn
+    - perfsprint
+    - predeclared
+    - reassign
+    - revive
+    - sloglint
+    - staticcheck
+    - tagalign
+    - tagliatelle
+    - testableexamples
+    - thelper
+    - unconvert
+    - unused
+    - usestdlibvars
+    - usetesting
+    - wsl_v5
+    # keep-sorted end
+    - errortype
+    - scopeguard
+  settings:
+    custom:
+      errortype:
+        type: module
+        description: checks pointer/value usage, comparisons and naming of Go error types.
+        original-url: https://fillmore-labs.com/errortype
+        settings:
+          recommended: true
+          check-unused: true
+          unchecked-assert: true
+      scopeguard:
+        type: module
+        description: >-
+          scopeguard identifies variables with unnecessarily wide scope and suggests moving them to tighter
+          scopes.
+        original-url: https://fillmore-labs.com/scopeguard
+        settings:
+          max-lines: 10
+    # keep-sorted start
+    errcheck:
+      exclude-functions:
+        - go/ast.Fprint
+        - go/format.Node
+        - (io/fs.File).Close
+        - (*os.File).Close
+      verbose: true
+    goheader:
+      values:
+        const:
+          AUTHOR: Oliver Eikemeier
+        regexp:
+          RANGE: (2026|2027|(2026-2027))
+      template: |-
+        Copyright {{RANGE}} {{AUTHOR}}. All Rights Reserved.
+
+        Licensed under the Apache License, Version 2.0 (the "License");
+        you may not use this file except in compliance with the License.
+        You may obtain a copy of the License at
+
+            http://www.apache.org/licenses/LICENSE-2.0
+
+        Unless required by applicable law or agreed to in writing, software
+        distributed under the License is distributed on an "AS IS" BASIS,
+        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+        See the License for the specific language governing permissions and
+        limitations under the License.
+
+        SPDX-License-Identifier: Apache-2.0
+    gosec:
+      config:
+        G104:
+          ast:
+            - Fprint
+          format:
+            - Node
+      excludes:
+        - G304
+        - G703
+    govet:
+      enable-all: true
+      disable:
+        - errorsas
+        - fieldalignment
+        - shadow
+    nlreturn:
+      block-size: 2
+    predeclared:
+      ignore: ['new']
+    revive:
+      rules:
+        # keep-sorted start
+        - name: atomic
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+          exclude: ['TEST']
+        - name: early-return
+          arguments:
+            - allow-jump: true
+        - name: empty-block
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+          # keep-sorted end
+    staticcheck:
+      checks:
+        - all
+        - -ST1000
+        - -ST1012
+    tagliatelle:
+      case:
+        rules:
+          json: snake
+          yaml: kebab
+        use-field-name: true
+    wsl_v5:
+      disable:
+        - assign
+        # keep-sorted end
+
+output:
+  sort-order: [file, linter]

@@ -1,0 +1,162 @@
+---
+name: Test
+
+'on':
+  push:
+    branches:
+      - main
+      - dev
+
+jobs:
+  test:
+    name: Test
+    runs-on: codeberg-small
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: https://data.forgejo.org/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: https://data.forgejo.org/actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+
+      - name: Test
+        run: go test ./...
+
+      - name: Test auto install mode on clean package
+        id: auto_clean
+        uses: ./
+        with:
+          working-directory: testdata/clean
+
+      - name: Verify auto mode selected binary
+        shell: bash
+        env:
+          ACTUAL: '${{ steps.auto_clean.outputs.install-mode }}'
+          VERSION: '${{ steps.auto_clean.outputs.version }}'
+        run: |
+          if [ "${ACTUAL}" != "binary" ]; then
+            echo "Expected install-mode=binary (version '${VERSION}'), got '${ACTUAL}'" >&2
+            exit 1
+          fi
+
+      - name: Test explicit binary install mode
+        uses: ./
+        with:
+          install-mode: binary
+          working-directory: testdata/clean
+
+      - name: Test source mode with GOFLAGS=-mod=vendor
+        uses: ./
+        env:
+          GOFLAGS: -mod=vendor
+        with:
+          version: main
+          install-mode: source
+          working-directory: testdata/clean
+
+      - name: Test source install mode
+        uses: ./
+        with:
+          version: main
+          install-mode: source
+          working-directory: testdata/clean
+
+      - name: Test install-only reusing the source build
+        uses: ./
+        with:
+          version: main
+          install-mode: source
+          install-only: 'true'
+
+      - name: Verify errortype is on PATH
+        shell: bash
+        run: errortype -V
+
+      - name: Test ERRORTYPE_CONFIG override (disabled.yaml)
+        uses: ./
+        env:
+          ERRORTYPE_CONFIG: disabled.yaml
+        with:
+          version: main
+          install-mode: source
+          working-directory: testdata/failing
+
+      # Fails if the empty value is dropped, since .errortype.yaml would then be discovered.
+      - name: Test empty ERRORTYPE_CONFIG disables auto-discovery
+        uses: ./
+        env:
+          ERRORTYPE_CONFIG: ''
+        with:
+          version: main
+          install-mode: source
+          working-directory: testdata/failing
+
+      - name: Test advisory mode with auto-discovered .errortype.yaml
+        uses: ./
+        with:
+          version: main
+          install-mode: source
+          working-directory: testdata/failing
+          severity: warning
+          fail-on-error: 'false'
+
+      - name: Test skipping test files
+        uses: ./
+        with:
+          working-directory: testdata/testonly
+          test: 'false'
+
+      - name: Test analysis failure is reported
+        id: broken
+        continue-on-error: true
+        uses: ./
+        with:
+          working-directory: testdata/broken
+          fail-on-error: 'false'
+
+      - name: Verify analysis failure failed the step
+        shell: bash
+        env:
+          ACTUAL: '${{ steps.broken.outcome }}'
+        run: |
+          if [ "${ACTUAL}" != "failure" ]; then
+            echo "Expected outcome=failure, got '${ACTUAL}'" >&2
+            exit 1
+          fi
+
+  test-go-tip:
+    name: Test source mode on Go tip
+    runs-on: codeberg-small
+    container:
+      image: golang:tip
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Check out
+        run: |
+          git init .
+          git remote add origin "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git"
+          git fetch --depth=1 origin "${FORGEJO_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: Run action on Go tip
+        id: tip_clean
+        uses: ./
+        with:
+          version: main
+          install-mode: source
+          working-directory: testdata/clean
+      - name: Verify source mode was used
+        shell: bash
+        env:
+          ACTUAL: '${{ steps.tip_clean.outputs.install-mode }}'
+          VERSION: '${{ steps.tip_clean.outputs.version }}'
+        run: |
+          if [ "${ACTUAL}" != "source" ]; then
+            echo "Expected install-mode=source (version '${VERSION}'), got '${ACTUAL}'" >&2
+            exit 1
+          fi
