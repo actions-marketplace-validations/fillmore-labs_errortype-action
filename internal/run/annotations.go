@@ -18,15 +18,13 @@ package run
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -95,8 +93,13 @@ func (r Reporter) Report(w io.Writer, toolOut []byte, exitCode int, elapsed time
 	// Failures to analyze are not findings, so they fail the step regardless of fail-on-error.
 	switch {
 	case len(failures) > 0:
+		code := exitCode
+		if code < 1 {
+			code = 1
+		}
+
 		return ExitError{
-			Code: max(exitCode, 1),
+			Code: code,
 			Err:  fmt.Errorf("errortype could not analyze %d package(s)", len(failures)),
 		}
 
@@ -130,13 +133,31 @@ type diagnostic struct {
 
 func (d diagnostic) compare(o diagnostic) int {
 	pd, po := parsePosn(d.Posn, ""), parsePosn(o.Posn, "")
+	if c := strings.Compare(pd.file, po.file); c != 0 {
+		return c
+	}
 
-	return cmp.Or(
-		cmp.Compare(pd.file, po.file),
-		cmp.Compare(pd.line, po.line),
-		cmp.Compare(pd.col, po.col),
-		cmp.Compare(d.Message, o.Message),
-	)
+	if c := compareInt(pd.line, po.line); c != 0 {
+		return c
+	}
+
+	if c := compareInt(pd.col, po.col); c != 0 {
+		return c
+	}
+
+	return strings.Compare(d.Message, o.Message)
+}
+
+func compareInt(a, b uint64) int {
+	if a < b {
+		return -1
+	}
+
+	if a > b {
+		return 1
+	}
+
+	return 0
 }
 
 type parsedPosn struct {
@@ -163,7 +184,11 @@ type analysisError struct {
 }
 
 func (a analysisError) compare(o analysisError) int {
-	return cmp.Or(cmp.Compare(a.pkg, o.pkg), cmp.Compare(a.message, o.message))
+	if c := strings.Compare(a.pkg, o.pkg); c != 0 {
+		return c
+	}
+
+	return strings.Compare(a.message, o.message)
 }
 
 type analyzerResult struct {
@@ -180,7 +205,10 @@ func (r *analyzerResult) UnmarshalJSON(data []byte) error {
 			return err
 		}
 
-		r.failure = cmp.Or(e.Error, "unknown analysis error")
+		r.failure = e.Error
+		if r.failure == "" {
+			r.failure = "unknown analysis error"
+		}
 
 		return nil
 	}
@@ -231,14 +259,31 @@ func decodeAndDeduplicate(data []byte) ([]diagnostic, []analysisError, error) {
 		}
 	}
 
-	result := slices.Collect(maps.Values(seen))
-	slices.SortFunc(result, diagnostic.compare)
+	result := make([]diagnostic, 0, len(seen))
+	for _, d := range seen {
+		result = append(result, d)
+	}
 
-	slices.SortFunc(failures, analysisError.compare)
+	sort.Slice(result, func(i, j int) bool { return result[i].compare(result[j]) < 0 })
 
-	failures = slices.Compact(failures)
+	sort.Slice(failures, func(i, j int) bool { return failures[i].compare(failures[j]) < 0 })
+
+	failures = compact(failures)
 
 	return result, failures, nil
+}
+
+// compact removes consecutive duplicates from s in place.
+func compact(s []analysisError) []analysisError {
+	out := s[:0]
+
+	for _, e := range s {
+		if len(out) == 0 || e != out[len(out)-1] {
+			out = append(out, e)
+		}
+	}
+
+	return out
 }
 
 // writeAnnotation emits one annotation per diagnostic. Related positions are appended to the
@@ -377,7 +422,7 @@ func parsePosn(raw, workspace string) parsedPosn {
 	file, line, col := splitPosn(raw)
 
 	return parsedPosn{
-		file: relPath(file, workspace),
+		file: RelPath(file, workspace),
 		line: line,
 		col:  col,
 	}
@@ -404,9 +449,12 @@ func splitPosn(raw string) (file string, line, col uint64) {
 	return prefix, tail, 0
 }
 
-func relPath(p, workspace string) string {
+// RelPath returns p relative to workspace when p is inside it, otherwise p unchanged, with forward slashes.
+func RelPath(p, workspace string) string {
 	if workspace != "" {
-		if rel, err := filepath.Rel(workspace, p); err == nil && filepath.IsLocal(rel) {
+		// filepath.Rel returns a clean path, so it leaves the workspace exactly when it starts with "..".
+		if rel, err := filepath.Rel(workspace, p); err == nil &&
+			rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return filepath.ToSlash(rel)
 		}
 	}

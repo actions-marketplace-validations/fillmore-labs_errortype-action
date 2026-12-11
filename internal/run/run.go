@@ -18,7 +18,6 @@
 package run
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -63,7 +62,7 @@ func runnerFromEnv() (runner, error) {
 		return runner{}, errors.New("ERRORTYPE_BIN is not set")
 	}
 
-	severity := cmp.Or(os.Getenv("INPUT_SEVERITY"), "error")
+	severity := envOrDefault("INPUT_SEVERITY", "error")
 	switch severity {
 	case "error", "warning", "notice":
 	default:
@@ -83,7 +82,7 @@ func runnerFromEnv() (runner, error) {
 	r := runner{
 		binary:     binary,
 		version:    os.Getenv("ERRORTYPE_VERSION"),
-		workingDir: cmp.Or(os.Getenv("INPUT_WORKING_DIRECTORY"), "."),
+		workingDir: envOrDefault("INPUT_WORKING_DIRECTORY", "."),
 		packages:   packages,
 		test:       true,
 		reporter: Reporter{
@@ -113,6 +112,14 @@ func runnerFromEnv() (runner, error) {
 	}
 
 	return r, nil
+}
+
+func envOrDefault(key, def string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+
+	return def
 }
 
 // args returns the errortype command line arguments.

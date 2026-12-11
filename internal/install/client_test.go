@@ -66,7 +66,8 @@ func TestReleaseClientFetch(t *testing.T) {
 				h := statusHandler{statuses: tt.statuses, body: tt.body}
 
 				mux := http.NewServeMux()
-				mux.Handle("GET /releases/v0.0.14/checksums.txt", &h)
+				// No method in the pattern: "go 1.18" in go.mod defaults to GODEBUG=httpmuxgo121=1.
+				mux.Handle("/releases/v0.0.14/checksums.txt", &h)
 
 				srv := httptest.NewTestServer(t, mux)
 				c := ReleaseClient{

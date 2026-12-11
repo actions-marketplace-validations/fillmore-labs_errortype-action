@@ -62,6 +62,13 @@ runs:
           echo "::error::Go toolchain not found on PATH. Run actions/setup-go before this action."
           exit 1
         fi
+        # errortype runs "go list -buildvcs=false" (golang.org/x/tools CL 741480), which needs Go 1.18.
+        case "$(GOENV=off go env GOVERSION 2>/dev/null || true)" in
+          "" | go1.[0-9] | go1.[0-9][!0-9]* | go1.1[0-7] | go1.1[0-7][!0-9]*)
+            echo "::error::errortype-action requires Go 1.18 or later, found: $(go version)"
+            exit 1
+            ;;
+        esac
         ext="$(GOENV=off GOOS= GOARCH= go env GOEXE)"
         if [ -n "${RUNNER_TEMP:-}" ]; then
           helper_dir="${RUNNER_TEMP}/errortype-action"
@@ -69,10 +76,18 @@ runs:
           helper_dir="$(mktemp -d "${TMPDIR:-/tmp}/errortype-action.XXXXXX")"
         fi
         helper="${helper_dir}/errortype-action${ext}"
+        action_dir="${FORGEJO_ACTION_PATH:-${GITHUB_ACTION_PATH}}"
         # Isolate the helper build from the caller's Go environment (go.work, -mod=vendor, cross-compilation, go env -w).
-        GOENV=off GOOS= GOARCH= GOFLAGS= GOWORK=off GOTOOLCHAIN=local \
-          go build -C "${FORGEJO_ACTION_PATH:-${GITHUB_ACTION_PATH}}" -buildvcs=false -o "${helper}" .
+        (
+          cd "${action_dir}" && GOENV=off GOOS= GOARCH= GOFLAGS= GOWORK=off GOTOOLCHAIN=local \
+            go build -buildvcs=false -o "${helper}" .
+        )
+        cache_available=true
+        if [ -n "${FORGEJO_ACTIONS:-}" ] && ! command -v node >/dev/null 2>&1; then
+          cache_available=false
+        fi
         echo "helper=${helper}" >> "${FORGEJO_OUTPUT:-${GITHUB_OUTPUT}}"
+        echo "cache-available=${cache_available}" >> "${FORGEJO_OUTPUT:-${GITHUB_OUTPUT}}"
 
     - name: 'Resolve version and install binary'
       id: install
@@ -86,7 +101,9 @@ runs:
     - name: 'Cache source-built errortype'
       id: cache-source
       continue-on-error: true
-      if: ${{ steps.install.outputs.phase == 'source' && steps.install.outputs.installed != 'true' }}
+      if: >-
+        ${{ steps.install.outputs.phase == 'source' && steps.install.outputs.installed != 'true'
+        && steps.prepare.outputs.cache-available == 'true' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: '${{ steps.install.outputs.install-dir }}'

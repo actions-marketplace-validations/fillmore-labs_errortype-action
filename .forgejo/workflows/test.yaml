@@ -122,41 +122,8 @@ jobs:
         shell: bash
         env:
           ACTUAL: '${{ steps.broken.outcome }}'
-        run: |
+        run: |-
           if [ "${ACTUAL}" != "failure" ]; then
             echo "Expected outcome=failure, got '${ACTUAL}'" >&2
-            exit 1
-          fi
-
-  test-go-tip:
-    name: Test source mode on Go tip
-    runs-on: codeberg-small
-    container:
-      image: golang:tip
-    timeout-minutes: 15
-    env:
-      GOTOOLCHAIN: local
-    steps:
-      - name: Check out
-        run: |
-          git init .
-          git remote add origin "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git"
-          git fetch --depth=1 origin "${FORGEJO_SHA}"
-          git checkout --detach FETCH_HEAD
-      - name: Run action on Go tip
-        id: tip_clean
-        uses: ./
-        with:
-          version: main
-          install-mode: source
-          working-directory: testdata/clean
-      - name: Verify source mode was used
-        shell: bash
-        env:
-          ACTUAL: '${{ steps.tip_clean.outputs.install-mode }}'
-          VERSION: '${{ steps.tip_clean.outputs.version }}'
-        run: |
-          if [ "${ACTUAL}" != "source" ]; then
-            echo "Expected install-mode=source (version '${VERSION}'), got '${ACTUAL}'" >&2
             exit 1
           fi

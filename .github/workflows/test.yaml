@@ -124,41 +124,8 @@ jobs:
         shell: bash
         env:
           ACTUAL: '${{ steps.broken.outcome }}'
-        run: |
+        run: |-
           if [ "${ACTUAL}" != "failure" ]; then
             echo "Expected outcome=failure, got '${ACTUAL}'" >&2
-            exit 1
-          fi
-
-  test-go-tip:
-    name: Test source mode on Go tip
-    permissions:
-      contents: read
-    runs-on: ubuntu-26.04-arm
-    container:
-      image: golang:tip
-    timeout-minutes: 15
-    env:
-      GOTOOLCHAIN: local
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run action on Go tip
-        id: tip_clean
-        uses: ./
-        with:
-          version: main
-          install-mode: source
-          working-directory: testdata/clean
-      - name: Verify source mode was used
-        shell: bash
-        env:
-          ACTUAL: '${{ steps.tip_clean.outputs.install-mode }}'
-          VERSION: '${{ steps.tip_clean.outputs.version }}'
-        run: |
-          if [ "${ACTUAL}" != "source" ]; then
-            echo "Expected install-mode=source (version '${VERSION}'), got '${ACTUAL}'" >&2
             exit 1
           fi

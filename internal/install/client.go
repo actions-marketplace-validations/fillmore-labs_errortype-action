@@ -17,7 +17,6 @@
 package install
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -62,14 +61,14 @@ func (c ReleaseClient) Fetch(ctx context.Context, version, filename string, log 
 
 	var err error
 
-	for attempt := range maxAttempts {
+	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if attempt > 0 {
 			delay := retryDelay << (attempt - 1)
 			_, _ = fmt.Fprintf(log, "%v; retrying in %v\n", err, delay)
 
 			select {
 			case <-ctx.Done():
-				return nil, errors.Join(err, context.Cause(ctx))
+				return nil, fmt.Errorf("%v: %w", err, ctx.Err())
 			case <-time.After(delay):
 			}
 		}
@@ -97,7 +96,12 @@ func (c ReleaseClient) get(ctx context.Context, rawURL string) ([]byte, bool, er
 
 	req.Header.Set("User-Agent", "errortype-action")
 
-	resp, err := cmp.Or(c.HTTPClient, defaultHTTPClient).Do(req) // #nosec:G704 -- URL is built from forge.ReleaseBaseURL and PathEscape-encoded version/filename.
+	client := c.HTTPClient
+	if client == nil {
+		client = defaultHTTPClient
+	}
+
+	resp, err := client.Do(req) // #nosec:G704 -- URL is built from forge.ReleaseBaseURL and PathEscape-encoded version/filename.
 	if err != nil {
 		return nil, ctx.Err() == nil, fmt.Errorf("GET %s: %w", rawURL, err)
 	}

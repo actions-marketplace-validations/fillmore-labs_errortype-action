@@ -19,7 +19,6 @@
 package install
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,7 +29,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -97,8 +95,8 @@ func Main(ctx context.Context) error {
 	}
 
 	res, err := in.Install(ctx,
-		cmp.Or(os.Getenv("INPUT_INSTALL_MODE"), "auto"),
-		cmp.Or(os.Getenv("INPUT_VERSION"), "latest"),
+		envOrDefault("INPUT_INSTALL_MODE", "auto"),
+		envOrDefault("INPUT_VERSION", "latest"),
 	)
 	if err != nil {
 		return err
@@ -121,6 +119,14 @@ func Main(ctx context.Context) error {
 	)
 }
 
+func envOrDefault(key, def string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+
+	return def
+}
+
 // installBaseDir returns the directory errortype is installed under. Binaries found there are
 // reused without verification, so it must not be shared with other users: RUNNER_TEMP is private
 // to the job, and without it a fresh temporary directory is used.
@@ -133,7 +139,10 @@ func installBaseDir() (string, error) {
 }
 
 func (in Installer) cacheKey(version string) string {
-	goVersion := cmp.Or(in.GoVersion, runtime.Version())
+	goVersion := in.GoVersion
+	if goVersion == "" {
+		goVersion = runtime.Version()
+	}
 
 	return fmt.Sprintf("errortype-%s-%s-%s-%s",
 		in.Target.os(), in.Target.arch(), sanitizeCachePart(goVersion), sanitizeCachePart(version))
@@ -141,7 +150,16 @@ func (in Installer) cacheKey(version string) string {
 
 // Install resolves version, selects binary or source mode, and installs a release binary when applicable.
 func (in Installer) Install(ctx context.Context, mode, version string) (Result, error) {
-	if !slices.Contains(installModes, mode) {
+	validMode := false
+
+	for _, m := range installModes {
+		if mode == m {
+			validMode = true
+			break
+		}
+	}
+
+	if !validMode {
 		return Result{}, fmt.Errorf("invalid install-mode %q: expected one of %s",
 			mode, strings.Join(installModes, ", "))
 	}

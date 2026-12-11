@@ -19,8 +19,7 @@
 package forge
 
 import (
-	"cmp"
-	"errors"
+	"bytes"
 	"fmt"
 	"os"
 	"strings"
@@ -44,7 +43,11 @@ func ReleaseBaseURL(repo string) string {
 
 // Env returns the runner variable FORGEJO_<name>, falling back to GITHUB_<name>.
 func Env(name string) string {
-	return cmp.Or(os.Getenv("FORGEJO_"+name), os.Getenv("GITHUB_"+name))
+	if val := os.Getenv("FORGEJO_" + name); val != "" {
+		return val
+	}
+
+	return os.Getenv("GITHUB_" + name)
 }
 
 // IsForgejo reports whether the current environment is a Forgejo Actions runner.
@@ -59,7 +62,7 @@ type KeyValue struct {
 
 // WriteOutputs appends key=value pairs to the runner's step output file (FORGEJO_OUTPUT or GITHUB_OUTPUT).
 func WriteOutputs(pairs ...KeyValue) error {
-	var buf []byte
+	var buf bytes.Buffer
 
 	for _, p := range pairs {
 		if strings.ContainsAny(p.Key, "=\r\n") {
@@ -70,10 +73,10 @@ func WriteOutputs(pairs ...KeyValue) error {
 			return fmt.Errorf("output %q contains a newline", p.Key)
 		}
 
-		buf = fmt.Appendf(buf, "%s=%s\n", p.Key, p.Value)
+		fmt.Fprintf(&buf, "%s=%s\n", p.Key, p.Value)
 	}
 
-	return appendEnvFile("OUTPUT", buf)
+	return appendEnvFile("OUTPUT", buf.Bytes())
 }
 
 // AddPath appends dir to the runner's PATH file (FORGEJO_PATH or GITHUB_PATH).
@@ -95,7 +98,11 @@ func appendEnvFile(name string, data []byte) (rerr error) {
 	if err != nil {
 		return err
 	}
-	defer func() { rerr = errors.Join(rerr, f.Close()) }()
+	defer func() {
+		if err := f.Close(); err != nil && rerr == nil {
+			rerr = err
+		}
+	}()
 
 	_, err = f.Write(data)
 

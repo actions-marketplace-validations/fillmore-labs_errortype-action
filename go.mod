@@ -1,3 +1,3 @@
 module fillmore-labs.com/errortype-action
 
-go 1.24
+go 1.18

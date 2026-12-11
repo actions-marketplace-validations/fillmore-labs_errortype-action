@@ -21,13 +21,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: stable
       - uses: fillmore-labs/errortype-action@v1
 ```
 
-The action runs on the Go toolchain set up by `actions/setup-go`. By default, it downloads the latest `errortype`
-release binary, uses `.errortype.yaml` if present, and annotates findings inline on pull requests (or prints source
-snippets on Forgejo).
+The action uses the Go toolchain on `PATH`. By default, it downloads the latest `errortype` release binary, uses
+`.errortype.yaml` if present, and annotates findings inline on pull requests (or prints source snippets on Forgejo).
 
 ## Usage Patterns
 
@@ -107,6 +106,40 @@ Set `install-only: true` to put `errortype` on `PATH` for custom scripts or `go 
   with:
     install-only: true
 - run: go vet -vettool="$(command -v errortype)" ./...
+```
+
+## Go Version
+
+The action needs **Go 1.18 or later** on `PATH` (`install-mode: source` also needs a version that can build `errortype`
+itself). Test and lint on a supported release:
+
+```yaml
+- uses: actions/setup-go@v7
+  with:
+    go-version: stable
+```
+
+Prefer this over `go-version-file: go.mod`. Newer toolchains honor the `go` directive in your `go.mod`
+([Go 1 compatibility](https://go.dev/blog/compat)). Since [Go 1.27](https://go.dev/doc/go1.27#go-test), `go test` also
+runs the [`stdversion`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/stdversion) check, which reports
+standard library APIs newer than that directive. A supported release is also what your users most likely run.
+
+You only need an older toolchain to exercise files with build constraints such as `//go:build !go1.22`. Add it to a
+[matrix strategy](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations#about-matrix-strategies)
+and run the action only for the `stable` entry:
+
+```yaml
+strategy:
+  matrix:
+    go: ["stable", "1.20"]
+    include:
+      - go: "stable"
+        lint: true
+steps:
+  # checkout and setup-go with go-version: ${{ matrix.go }}
+  - run: go test ./...
+  - uses: fillmore-labs/errortype-action@v1
+    if: ${{ matrix.lint }}
 ```
 
 ## Inputs

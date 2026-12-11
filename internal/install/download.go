@@ -17,7 +17,6 @@
 package install
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -32,8 +31,21 @@ type Target struct {
 	GoArch string // defaults to runtime.GOARCH
 }
 
-func (t Target) os() string      { return cmp.Or(t.GoOS, runtime.GOOS) }
-func (t Target) arch() string    { return cmp.Or(t.GoArch, runtime.GOARCH) }
+func (t Target) os() string {
+	if t.GoOS != "" {
+		return t.GoOS
+	}
+
+	return runtime.GOOS
+}
+
+func (t Target) arch() string {
+	if t.GoArch != "" {
+		return t.GoArch
+	}
+
+	return runtime.GOARCH
+}
 func (t Target) isWindows() bool { return t.os() == "windows" }
 
 func (t Target) binaryName() string {

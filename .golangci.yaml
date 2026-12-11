@@ -19,7 +19,6 @@ linters:
   default: none
   enable:
     # keep-sorted start
-    - copyloopvar
     - errcheck
     - exptostd
     - gochecksumtype

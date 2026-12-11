@@ -35,15 +35,15 @@ import (
 func verifyChecksum(archiveName string, data, checksums []byte) error {
 	expected := ""
 
-	for line := range strings.SplitSeq(string(checksums), "\n") {
-		fields := strings.Fields(line)
+	for _, line := range bytes.Split(checksums, []byte{'\n'}) {
+		fields := bytes.Fields(line)
 		if len(fields) < 2 {
 			continue
 		}
 
-		name := strings.TrimPrefix(fields[1], "*")
-		if name == archiveName {
-			expected = strings.ToLower(fields[0])
+		name := bytes.TrimPrefix(fields[1], []byte{'*'})
+		if string(name) == archiveName {
+			expected = strings.ToLower(string(fields[0]))
 			break
 		}
 	}
@@ -124,7 +124,11 @@ func extractFromZip(r io.ReaderAt, size int64, binName string, destPath string) 
 	if err != nil {
 		return fmt.Errorf("open zip entry %q: %w", match.Name, err)
 	}
-	defer func() { rerr = errors.Join(rerr, rc.Close()) }()
+	defer func() {
+		if err := rc.Close(); err != nil && rerr == nil {
+			rerr = err
+		}
+	}()
 
 	return writeExecutableFile(destPath, rc)
 }
